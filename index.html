@@ -1,0 +1,78 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Galleon Commutator</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <div class="game-wrapper">
+        <header class="topbar">
+            <div>
+                <h1>⚓ GALLEON COMMUTATOR</h1>
+                <p>Restore the power of the sunken galleon</p>
+            </div>
+            <div class="level-badge" id="levelBadge">LEVEL 1</div>
+        </header>
+
+        <section class="hud">
+            <div class="hud-card">
+                <span>⚡ POWER</span>
+                <strong id="power">0%</strong>
+            </div>
+            <div class="hud-card">
+                <span>🌊 WATER</span>
+                <strong id="water">0%</strong>
+            </div>
+            <div class="hud-card">
+                <span>⏱ TIME</span>
+                <strong id="timer">90</strong>
+            </div>
+            <div class="hud-card">
+                <span>⭐ SCORE</span>
+                <strong id="score">0</strong>
+            </div>
+        </section>
+
+        <main class="game-container">
+            <canvas id="gameCanvas" width="1000" height="600"></canvas>
+
+            <div class="overlay" id="overlay">
+                <div class="overlay-box">
+                    <h2 id="overlayTitle">Galleon Commutator</h2>
+                    <p id="overlayText">
+                        Align the brush contacts and restore electricity.
+                    </p>
+                    <button id="startBtn">START GAME</button>
+                </div>
+            </div>
+        </main>
+
+        <section class="controls">
+            <div>
+                <h3>🎮 CONTROLS</h3>
+                <p><b>1 - 4:</b> Select brush contact</p>
+                <p><b>SPACE:</b> Flip selected contact</p>
+                <p><b>Mouse:</b> Click a brush contact to flip</p>
+                <p><b>R:</b> Restart current level</p>
+            </div>
+            <div>
+                <h3>⚙️ OBJECTIVE</h3>
+                <p>Align the four brush contacts with the rotating rotor.</p>
+                <p>Maintain power while avoiding moving cannon ballast.</p>
+                <p>Reach 100% power to complete the level.</p>
+            </div>
+        </section>
+
+        <footer>
+            <span id="status">SYSTEM READY</span>
+            <span>G0969 | GALLEON COMMUTATOR</span>
+        </footer>
+    </div>
+
+    <script src="game.js"></script>
+</body>
+</html>
