@@ -2,235 +2,252 @@
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
 
-const powerText = document.getElementById("power");
-const waterText = document.getElementById("water");
-const timerText = document.getElementById("timer");
-const scoreText = document.getElementById("score");
-const levelBadge = document.getElementById("levelBadge");
-const statusText = document.getElementById("status");
+const $ = id => document.getElementById(id);
 
-const overlay = document.getElementById("overlay");
-const overlayTitle = document.getElementById("overlayTitle");
-const overlayText = document.getElementById("overlayText");
-const startBtn = document.getElementById("startBtn");
+const powerText = $("power");
+const waterText = $("water");
+const timerText = $("timer");
+const scoreText = $("score");
+const levelBadge = $("levelBadge");
+const statusText = $("status");
+const overlay = $("overlay");
+const overlayTitle = $("overlayTitle");
+const overlayText = $("overlayText");
+const startBtn = $("startBtn");
 
 const W = canvas.width;
 const H = canvas.height;
 
-let gameState = "menu";
+let state = "menu";
 let level = 1;
 let power = 0;
 let water = 0;
 let score = 0;
-let timeLeft = 90;
+let timeLeft = 120;
 let elapsed = 0;
-let lastTime = 0;
 let rotorAngle = 0;
-let selectedContact = 0;
-let cycleNumber = 0;
-let hitCooldown = 0;
+let selected = 0;
+let patternTimer = 0;
+let hazardTimer = 0;
 let message = "SYSTEM READY";
-
-let contacts = [];
-let cannon = [];
 let particles = [];
+let bubbles = [];
+let contacts = [];
+let cannons = [];
 
-const contactPositions = [
+const positions = [
     { x: 300, y: 285, name: "NORTH" },
     { x: 700, y: 285, name: "SOUTH" },
     { x: 430, y: 430, name: "WEST" },
     { x: 570, y: 430, name: "EAST" }
 ];
 
-let targetPattern = [true, false, true, false];
+const patterns = [
+    [true, false, true, false],
+    [false, true, true, false],
+    [true, true, false, false],
+    [false, false, true, true],
+    [true, false, false, true],
+    [false, true, false, true]
+];
+
+let target = [...patterns[0]];
+
+const settings = {
+    1: { time: 150, speed: 0.7, gain: 23, change: 0, water: 0 },
+    2: { time: 165, speed: 1.05, gain: 20, change: 35, water: 0.18 },
+    3: { time: 180, speed: 1.45, gain: 18, change: 25, water: 0.28 }
+};
 
 function createContacts() {
-    contacts = contactPositions.map((position, index) => ({
-        ...position,
+    contacts = positions.map((p, i) => ({
+        ...p,
         active: false,
-        index,
+        index: i,
         submerged: false
     }));
 }
 
-function createCannons() {
-    cannon = [
-        { x: 100, y: 160, w: 95, h: 35, vx: 90, min: 70, max: 850 },
-        { x: 800, y: 470, w: 105, h: 35, vx: -115, min: 120, max: 850 }
+function createEffects() {
+    bubbles = Array.from({ length: 35 }, () => ({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        r: 2 + Math.random() * 5,
+        speed: 10 + Math.random() * 25
+    }));
+
+    cannons = [
+        { x: 90, y: 160, w: 95, h: 35, vx: 65 },
+        { x: 800, y: 465, w: 105, h: 35, vx: -80 }
     ];
 }
 
-function startLevel(number) {
-    level = number;
+function startLevel(n) {
+    level = n;
     power = 0;
     water = 0;
-    timeLeft = number === 1 ? 90 : 110;
     elapsed = 0;
+    timeLeft = settings[n].time;
     rotorAngle = 0;
-    selectedContact = 0;
-    cycleNumber = 0;
-    hitCooldown = 0;
+    selected = 0;
+    patternTimer = 0;
+    hazardTimer = 0;
     particles = [];
 
     createContacts();
-    createCannons();
-    updateTargetPattern();
+    createEffects();
 
-    gameState = "playing";
+    target = [...patterns[n - 1]];
+
+    state = "playing";
     overlay.classList.add("hidden");
 
     levelBadge.textContent = "LEVEL " + level;
-    statusText.textContent = "COMMUTATOR ACTIVE";
-    lastTime = performance.now();
+    message = "RESTORE THE COMMUTATOR!";
+    statusText.textContent = message;
 
     updateHUD();
-}
-
-function updateTargetPattern() {
-    const patterns = [
-        [true, false, true, false],
-        [false, true, false, true],
-        [true, true, false, false],
-        [false, false, true, true]
-    ];
-
-    targetPattern = [...patterns[cycleNumber % patterns.length]];
-}
-
-function flipContact(index) {
-    if (gameState !== "playing") return;
-
-    const contact = contacts[index];
-
-    if (!contact || contact.submerged) {
-        message = "CONTROL LEVER SUBMERGED!";
-        statusText.textContent = message;
-        return;
-    }
-
-    contact.active = !contact.active;
-    selectedContact = index;
-
-    createParticles(contact.x, contact.y, "#58efff", 8);
-
-    message = contact.name + " CONTACT FLIPPED";
-    statusText.textContent = message;
 }
 
 function updateHUD() {
     powerText.textContent = Math.floor(power) + "%";
     waterText.textContent = Math.floor(water) + "%";
-    timerText.textContent = Math.max(0, Math.ceil(timeLeft));
-    scoreText.textContent = score;
+    timerText.textContent = Math.ceil(timeLeft);
+    scoreText.textContent = Math.floor(score);
 }
 
-function createParticles(x, y, color, amount) {
+function flipContact(index) {
+    if (state !== "playing") return;
+
+    const c = contacts[index];
+    if (!c) return;
+
+    c.active = !c.active;
+    selected = index;
+
+    burst(c.x, c.y, c.active ? "#42ffd0" : "#ffad58", 12);
+
+    message = c.name + " CONTACT " + (c.active ? "ON" : "OFF");
+    statusText.textContent = message;
+}
+
+function correctCount() {
+    return contacts.filter((c, i) => c.active === target[i]).length;
+}
+
+function isPerfect() {
+    return correctCount() === 4;
+}
+
+function burst(x, y, color, amount) {
     for (let i = 0; i < amount; i++) {
         particles.push({
-            x,
-            y,
-            vx: (Math.random() - 0.5) * 180,
-            vy: (Math.random() - 0.5) * 180,
-            life: 0.7,
+            x, y,
+            vx: (Math.random() - 0.5) * 200,
+            vy: (Math.random() - 0.5) * 200,
+            life: 0.8,
             color
         });
     }
 }
 
-function isCorrect() {
-    return contacts.every((contact, index) =>
-        contact.active === targetPattern[index]
-    );
+function changePattern() {
+    let next;
+
+    do {
+        next = Math.floor(Math.random() * patterns.length);
+    } while (patterns[next].every((v, i) => v === target[i]));
+
+    target = [...patterns[next]];
+    message = "WARNING! ROTOR PATTERN CHANGED";
+    statusText.textContent = message;
+
+    burst(500, 300, "#65eaff", 25);
 }
 
-function update(delta) {
-    if (gameState !== "playing") return;
+function update(dt) {
+    if (state !== "playing") return;
 
-    elapsed += delta;
-    timeLeft -= delta;
-    rotorAngle += delta * (level === 1 ? 1.2 : 2.2);
+    const config = settings[level];
 
-    hitCooldown = Math.max(0, hitCooldown - delta);
+    elapsed += dt;
+    timeLeft -= dt;
+    rotorAngle += dt * config.speed;
 
-    // Target alignment changes periodically.
-    const newCycle = Math.floor(elapsed / 6);
-
-    if (newCycle !== cycleNumber) {
-        cycleNumber = newCycle;
-        updateTargetPattern();
-        message = "ROTOR PHASE CHANGED!";
-        statusText.textContent = message;
+    // Water challenge
+    if (level >= 2) {
+        water = Math.min(65, elapsed * config.water);
     }
 
-    // Water rises in level 2.
-    if (level === 2) {
-        water = Math.min(100, (elapsed / 110) * 100);
+    // Pattern changes in higher levels
+    if (config.change > 0) {
+        patternTimer += dt;
 
-        // Lower levers become submerged every ten seconds.
-        const submerged = Math.floor(elapsed / 10) % 2 === 1;
-
-        contacts.forEach((contact, index) => {
-            contact.submerged = submerged && index >= 2;
-        });
+        if (patternTimer >= config.change) {
+            patternTimer = 0;
+            changePattern();
+        }
     }
 
-    // Level 1 has no rising water.
-    else {
-        water = Math.min(35, elapsed * 0.15);
-        contacts.forEach(contact => contact.submerged = false);
-    }
+    // Moving obstacles in Level 2 and Level 3
+    if (level >= 2) {
+        cannons.forEach(ball => {
+            ball.x += ball.vx * dt;
 
-    // Moving cannon ballast.
-    cannon.forEach(ball => {
-        if (level === 2) {
-            ball.x += ball.vx * delta;
-
-            if (ball.x < ball.min || ball.x + ball.w > ball.max) {
+            if (ball.x < 50 || ball.x + ball.w > 950) {
                 ball.vx *= -1;
             }
-        }
-    });
-
-    // Check collisions with the moving ballast.
-    if (hitCooldown <= 0) {
-        cannon.forEach(ball => {
-            const playerX = 500;
-            const playerY = 350;
-
-            if (
-                Math.abs(playerX - (ball.x + ball.w / 2)) < 65 &&
-                Math.abs(playerY - (ball.y + ball.h / 2)) < 65
-            ) {
-                power = Math.max(0, power - 8);
-                score = Math.max(0, score - 20);
-                hitCooldown = 1.5;
-                createParticles(playerX, playerY, "#ff704f", 15);
-                message = "CANNON BALLAST IMPACT!";
-                statusText.textContent = message;
-            }
         });
     }
 
-    // Power generation.
-    if (isCorrect()) {
-        power += delta * (level === 1 ? 16 : 12);
-        score += Math.floor(delta * 20);
-        message = "DIRECT CURRENT FLOWING";
+    // Level 3 hazard: occasional energy disturbance
+    if (level === 3) {
+        hazardTimer += dt;
+
+        if (hazardTimer >= 18) {
+            hazardTimer = 0;
+            power = Math.max(0, power - 5);
+            message = "ENERGY DISTURBANCE! REALIGN CONTACTS";
+            statusText.textContent = message;
+            burst(500, 300, "#ff765e", 18);
+        }
+    }
+
+    const count = correctCount();
+
+    if (count === 4) {
+        power += dt * config.gain;
+        score += dt * 30;
+        message = "PERFECT ALIGNMENT! POWER FLOWING";
+        statusText.textContent = message;
+    } else if (count === 3) {
+        power += dt * 5;
+        score += dt * 8;
+        message = "GOOD ALIGNMENT - ONE CONTACT LEFT";
         statusText.textContent = message;
     } else {
-        power = Math.max(0, power - delta * 5);
+        power = Math.max(0, power - dt * 3);
     }
 
     power = Math.min(100, power);
 
-    // Update particles.
-    particles.forEach(particle => {
-        particle.x += particle.vx * delta;
-        particle.y += particle.vy * delta;
-        particle.life -= delta;
+    // Bubble movement
+    bubbles.forEach(b => {
+        b.y -= b.speed * dt;
+        if (b.y < -10) {
+            b.y = H + 10;
+            b.x = Math.random() * W;
+        }
     });
 
-    particles = particles.filter(particle => particle.life > 0);
+    // Particle movement
+    particles.forEach(p => {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt;
+    });
+
+    particles = particles.filter(p => p.life > 0);
 
     updateHUD();
 
@@ -240,43 +257,45 @@ function update(delta) {
     }
 
     if (timeLeft <= 0) {
-        loseGame("TIME EXPIRED! THE GALLEON LOST POWER.");
-        return;
-    }
-
-    if (water >= 100) {
-        loseGame("THE CONTROL ROOM HAS BEEN COMPLETELY FLOODED.");
+        loseLevel("TIME EXPIRED! THE SHIP NEEDS MORE POWER.");
     }
 }
 
 function winLevel() {
-    gameState = "won";
+    state = "won";
     score += level * 500;
 
     if (level === 1) {
         showOverlay(
-            "LEVEL 1 COMPLETE!",
-            "Excellent work! You restored the commutator. Prepare for the high-pressure finale.",
-            "START LEVEL 2"
+            "⚓ LEVEL 1 COMPLETE!",
+            "Engine awakened! Your next challenge is the rising tides.",
+            "GO TO LEVEL 2"
+        );
+    } else if (level === 2) {
+        showOverlay(
+            "🌊 LEVEL 2 COMPLETE!",
+            "You survived the rising water. Prepare for the final restoration!",
+            "GO TO LEVEL 3"
         );
     } else {
         showOverlay(
             "🏆 GALLEON RESTORED!",
-            "Both stages completed! The direct current is flowing and the sunken galleon is powered again. Final score: " + score,
+            "All three levels completed! The ancient ship is powered again. Final Score: " + Math.floor(score),
             "PLAY AGAIN"
         );
     }
 
     statusText.textContent = "MISSION COMPLETED";
+    updateHUD();
 }
 
-function loseGame(reason) {
-    gameState = "lost";
+function loseLevel(reason) {
+    state = "lost";
 
     showOverlay(
         "MISSION FAILED",
-        reason + " Your score: " + score,
-        "RESTART LEVEL"
+        reason + " Score: " + Math.floor(score),
+        "RETRY LEVEL"
     );
 
     statusText.textContent = "SYSTEM FAILURE";
@@ -290,30 +309,25 @@ function showOverlay(title, text, buttonText) {
 }
 
 function drawBackground() {
-    const gradient = ctx.createLinearGradient(0, 0, 0, H);
-    gradient.addColorStop(0, "#153d4b");
-    gradient.addColorStop(0.6, "#0a2835");
-    gradient.addColorStop(1, "#04151e");
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, "#17485a");
+    g.addColorStop(0.55, "#0b2938");
+    g.addColorStop(1, "#03121c");
 
-    ctx.fillStyle = gradient;
+    ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
 
-    // Wooden ship walls.
+    // Wooden deck
     for (let y = 20; y < H; y += 65) {
         ctx.fillStyle = "#63442e";
         ctx.fillRect(0, y, W, 9);
-
-        ctx.strokeStyle = "#9c7448";
+        ctx.strokeStyle = "#a77b4c";
         ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(0, y + 9);
-        ctx.lineTo(W, y + 9);
-        ctx.stroke();
+        ctx.strokeRect(0, y, W, 9);
     }
 
-    // Wooden deck planks.
     for (let x = 0; x < W; x += 100) {
-        ctx.strokeStyle = "#795337";
+        ctx.strokeStyle = "#9a7048";
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(x, 20);
@@ -321,10 +335,9 @@ function drawBackground() {
         ctx.stroke();
     }
 
-    // Ship ropes.
+    // Decorative ropes
     ctx.strokeStyle = "#c49a61";
     ctx.lineWidth = 5;
-
     ctx.beginPath();
     ctx.moveTo(30, 40);
     ctx.lineTo(250, 200);
@@ -333,17 +346,31 @@ function drawBackground() {
     ctx.lineTo(970, 40);
     ctx.stroke();
 
-    // Hanging lights.
+    // Lights
     [130, 500, 870].forEach(x => {
-        ctx.fillStyle = "#f6b94b";
+        ctx.shadowBlur = 25;
+        ctx.shadowColor = "#ffbf54";
+        ctx.fillStyle = "#ffd16b";
         ctx.beginPath();
         ctx.arc(x, 85, 12, 0, Math.PI * 2);
         ctx.fill();
+        ctx.shadowBlur = 0;
+    });
 
-        ctx.fillStyle = "#f6b94b25";
+    // Level 3 atmosphere
+    if (level === 3) {
+        ctx.fillStyle = "#8d5aff18";
+        ctx.fillRect(0, 0, W, H);
+    }
+}
+
+function drawBubbles() {
+    bubbles.forEach(b => {
+        ctx.strokeStyle = "#8beaff65";
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(x, 85, 30, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.stroke();
     });
 }
 
@@ -351,207 +378,196 @@ function drawRotor() {
     const cx = 500;
     const cy = 300;
 
-    // Outer commutator ring.
+    ctx.save();
+
+    ctx.shadowBlur = 25;
+    ctx.shadowColor = "#32dfff";
+
     ctx.beginPath();
-    ctx.arc(cx, cy, 115, 0, Math.PI * 2);
-    ctx.fillStyle = "#3b5360";
+    ctx.arc(cx, cy, 120, 0, Math.PI * 2);
+    ctx.fillStyle = "#334e5b";
     ctx.fill();
 
     ctx.lineWidth = 12;
-    ctx.strokeStyle = "#b78a4b";
+    ctx.strokeStyle = "#d6a451";
     ctx.stroke();
 
-    // Inner rotor.
-    ctx.save();
+    ctx.shadowBlur = 0;
+
     ctx.translate(cx, cy);
     ctx.rotate(rotorAngle);
 
     for (let i = 0; i < 8; i++) {
         ctx.rotate(Math.PI / 4);
 
-        ctx.fillStyle = i % 2 === 0 ? "#f4c46b" : "#698b9a";
-        ctx.fillRect(-8, -105, 16, 105);
+        ctx.fillStyle = i % 2 === 0 ? "#ffd16b" : "#66c7d9";
+        ctx.fillRect(-9, -110, 18, 110);
 
-        ctx.fillStyle = "#d5e7e9";
-        ctx.fillRect(-5, -105, 10, 24);
+        ctx.fillStyle = "#e6f7ff";
+        ctx.fillRect(-5, -110, 10, 25);
     }
 
     ctx.beginPath();
-    ctx.arc(0, 0, 35, 0, Math.PI * 2);
-    ctx.fillStyle = "#e3a94d";
+    ctx.arc(0, 0, 38, 0, Math.PI * 2);
+    ctx.fillStyle = "#e6aa4d";
     ctx.fill();
 
     ctx.beginPath();
-    ctx.arc(0, 0, 15, 0, Math.PI * 2);
-    ctx.fillStyle = "#172d37";
+    ctx.arc(0, 0, 17, 0, Math.PI * 2);
+    ctx.fillStyle = "#142d3a";
     ctx.fill();
 
     ctx.restore();
 
-    // Rotor label.
     ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 15px Arial";
+    ctx.font = "bold 16px Arial";
     ctx.textAlign = "center";
-    ctx.fillText("COMMUTATOR", cx, cy + 150);
+    ctx.fillText("COMMUTATOR CORE", cx, cy + 155);
 }
 
 function drawContacts() {
-    contacts.forEach((contact, index) => {
-        const isSelected = selectedContact === index;
-        const correct = contact.active === targetPattern[index];
+    contacts.forEach((c, i) => {
+        const correct = c.active === target[i];
 
         ctx.save();
-        ctx.translate(contact.x, contact.y);
+        ctx.translate(c.x, c.y);
 
-        // Contact base.
+        ctx.shadowBlur = selected === i ? 20 : 0;
+        ctx.shadowColor = "#51edff";
+
         ctx.fillStyle = "#344c56";
-        ctx.fillRect(-32, -25, 64, 50);
+        ctx.fillRect(-34, -27, 68, 54);
 
-        ctx.strokeStyle = isSelected ? "#6df5ff" : "#a2b7b9";
-        ctx.lineWidth = isSelected ? 4 : 2;
-        ctx.strokeRect(-32, -25, 64, 50);
+        ctx.strokeStyle = selected === i ? "#65efff" : "#a2b7b9";
+        ctx.lineWidth = selected === i ? 4 : 2;
+        ctx.strokeRect(-34, -27, 68, 54);
 
-        // Brush lever.
-        ctx.save();
-        ctx.rotate(contact.active ? -0.55 : 0.55);
+        ctx.shadowBlur = 0;
 
-        ctx.fillStyle = contact.active ? "#39edcb" : "#d78c42";
-        ctx.fillRect(-5, -35, 10, 48);
+        ctx.rotate(c.active ? -0.55 : 0.55);
+        ctx.fillStyle = c.active ? "#39edcb" : "#d78c42";
+        ctx.fillRect(-5, -37, 10, 50);
 
         ctx.fillStyle = "#e6e5cc";
-        ctx.fillRect(-12, -40, 24, 12);
+        ctx.fillRect(-12, -42, 24, 12);
 
-        ctx.restore();
+        ctx.rotate(c.active ? 0.55 : -0.55);
 
-        // Status indicator.
         ctx.beginPath();
-        ctx.arc(0, 0, 7, 0, Math.PI * 2);
-        ctx.fillStyle = contact.active ? "#46ffbd" : "#ffb454";
+        ctx.arc(0, 0, 8, 0, Math.PI * 2);
+        ctx.fillStyle = correct ? "#46ffbd" : "#ff9c64";
         ctx.fill();
 
-        // Target status.
-        ctx.fillStyle = correct ? "#7bffc4" : "#ff8c74";
-        ctx.font = "bold 12px Arial";
-        ctx.textAlign = "center";
-        ctx.fillText(
-            contact.active ? "ON" : "OFF",
-            0,
-            48
-        );
-
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = "#fff";
         ctx.font = "bold 13px Arial";
-        ctx.fillText((index + 1) + " " + contact.name, 0, -48);
+        ctx.textAlign = "center";
+        ctx.fillText((i + 1) + " " + c.name, 0, -51);
 
-        if (isSelected) {
+        ctx.fillStyle = correct ? "#7bffc4" : "#ff8c74";
+        ctx.fillText(c.active ? "ON" : "OFF", 0, 50);
+
+        if (selected === i) {
             ctx.strokeStyle = "#62eaff";
             ctx.lineWidth = 3;
             ctx.beginPath();
-            ctx.arc(0, 0, 45, 0, Math.PI * 2);
+            ctx.arc(0, 0, 47, 0, Math.PI * 2);
             ctx.stroke();
-        }
-
-        if (contact.submerged) {
-            ctx.fillStyle = "#36bdeaa8";
-            ctx.fillRect(-38, -43, 76, 100);
-
-            ctx.fillStyle = "#ffffff";
-            ctx.font = "bold 11px Arial";
-            ctx.fillText("UNDERWATER", 0, 4);
         }
 
         ctx.restore();
     });
 }
 
+function drawTargetBoard() {
+    ctx.fillStyle = "#071a25";
+    ctx.fillRect(365, 18, 270, 95);
+
+    ctx.strokeStyle = "#49cfe1";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(365, 18, 270, 95);
+
+    ctx.fillStyle = "#75eaff";
+    ctx.font = "bold 14px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("TARGET CONTACT PATTERN", 500, 42);
+
+    target.forEach((on, i) => {
+        const x = 410 + i * 60;
+
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = on ? "#4dffc4" : "#ff9c56";
+
+        ctx.fillStyle = on ? "#4dffc4" : "#ff9c56";
+        ctx.beginPath();
+        ctx.arc(x, 77, 16, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.shadowBlur = 0;
+
+        ctx.fillStyle = "#06141d";
+        ctx.font = "bold 11px Arial";
+        ctx.fillText(on ? "ON" : "OFF", x, 81);
+    });
+}
+
 function drawCannon() {
-    cannon.forEach(ball => {
-        // Cannon ballast body.
+    if (level < 2) return;
+
+    cannons.forEach(b => {
         ctx.fillStyle = "#34404a";
-        ctx.fillRect(ball.x, ball.y, ball.w, ball.h);
+        ctx.fillRect(b.x, b.y, b.w, b.h);
 
         ctx.fillStyle = "#71818a";
-        ctx.fillRect(ball.x + 8, ball.y + 5, ball.w - 16, 9);
+        ctx.fillRect(b.x + 8, b.y + 5, b.w - 16, 9);
 
         ctx.fillStyle = "#202b33";
         ctx.beginPath();
-        ctx.arc(ball.x + 18, ball.y + ball.h, 12, 0, Math.PI * 2);
-        ctx.arc(ball.x + ball.w - 18, ball.y + ball.h, 12, 0, Math.PI * 2);
+        ctx.arc(b.x + 18, b.y + b.h, 12, 0, Math.PI * 2);
+        ctx.arc(b.x + b.w - 18, b.y + b.h, 12, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.fillStyle = "#f0b45c";
         ctx.font = "bold 12px Arial";
-        ctx.fillText("CANNON BALLAST", ball.x, ball.y - 10);
+        ctx.textAlign = "left";
+        ctx.fillText("MOVING BALLAST", b.x, b.y - 10);
     });
 }
 
 function drawWater() {
     if (water <= 0) return;
 
-    const waterHeight = H * (water / 100);
-    const waterY = H - waterHeight;
+    const height = H * water / 100;
+    const y = H - height;
 
     ctx.fillStyle = "#087db755";
-    ctx.fillRect(0, waterY, W, waterHeight);
+    ctx.fillRect(0, y, W, height);
 
     ctx.strokeStyle = "#48d9f5";
     ctx.lineWidth = 3;
-
     ctx.beginPath();
 
     for (let x = 0; x <= W; x += 10) {
-        const y = waterY + Math.sin(x * 0.025 + elapsed * 2) * 5;
-        if (x === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        const wave = y + Math.sin(x * 0.025 + elapsed * 2) * 5;
+        if (x === 0) ctx.moveTo(x, wave);
+        else ctx.lineTo(x, wave);
     }
 
     ctx.stroke();
-
-    ctx.fillStyle = "#a6f5ff";
-    ctx.font = "bold 14px Arial";
-    ctx.fillText("WATER LEVEL", 20, waterY - 12);
-}
-
-function drawTargetBoard() {
-    ctx.fillStyle = "#071a25";
-    ctx.fillRect(370, 20, 260, 90);
-
-    ctx.strokeStyle = "#49cfe1";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(370, 20, 260, 90);
-
-    ctx.fillStyle = "#75eaff";
-    ctx.font = "bold 14px Arial";
-    ctx.textAlign = "center";
-    ctx.fillText("REQUIRED CONTACT PATTERN", 500, 43);
-
-    targetPattern.forEach((target, index) => {
-        const x = 410 + index * 60;
-
-        ctx.fillStyle = target ? "#4dffc4" : "#ff9c56";
-        ctx.beginPath();
-        ctx.arc(x, 76, 15, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = "#06141d";
-        ctx.font = "bold 11px Arial";
-        ctx.fillText(target ? "ON" : "OFF", x, 80);
-    });
 }
 
 function drawParticles() {
-    particles.forEach(particle => {
-        ctx.globalAlpha = Math.max(0, particle.life);
-        ctx.fillStyle = particle.color;
+    particles.forEach(p => {
+        ctx.globalAlpha = Math.max(0, p.life);
+        ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.arc(particle.x, particle.y, 4, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
         ctx.fill();
     });
 
     ctx.globalAlpha = 1;
 }
 
-function drawInstructions() {
+function drawHUD() {
     ctx.fillStyle = "#061722dd";
     ctx.fillRect(15, 510, 970, 70);
 
@@ -570,35 +586,38 @@ function drawInstructions() {
 
 function draw() {
     drawBackground();
+    drawBubbles();
     drawTargetBoard();
     drawRotor();
     drawContacts();
     drawCannon();
     drawWater();
     drawParticles();
-    drawInstructions();
+    drawHUD();
 }
 
-function gameLoop(timestamp) {
-    const delta = Math.min((timestamp - lastTime) / 1000, 0.05);
-    lastTime = timestamp;
+function loop(timestamp) {
+    if (!loop.last) loop.last = timestamp;
 
-    update(delta);
+    const dt = Math.min((timestamp - loop.last) / 1000, 0.05);
+    loop.last = timestamp;
+
+    update(dt);
     draw();
 
-    requestAnimationFrame(gameLoop);
+    requestAnimationFrame(loop);
 }
 
 function restartLevel() {
-    if (gameState === "playing" || gameState === "lost") {
+    if (state === "playing" || state === "lost") {
         startLevel(level);
     }
 }
 
 startBtn.addEventListener("click", () => {
-    if (gameState === "won" && level === 1) {
-        startLevel(2);
-    } else if (gameState === "won" && level === 2) {
+    if (state === "won" && level < 3) {
+        startLevel(level + 1);
+    } else if (state === "won" && level === 3) {
         score = 0;
         startLevel(1);
     } else {
@@ -607,22 +626,22 @@ startBtn.addEventListener("click", () => {
 });
 
 document.addEventListener("keydown", event => {
-    if (gameState !== "playing") {
-        if (event.key.toLowerCase() === "r" && gameState === "lost") {
+    if (state !== "playing") {
+        if (event.key.toLowerCase() === "r" && state === "lost") {
             restartLevel();
         }
         return;
     }
 
     if (["1", "2", "3", "4"].includes(event.key)) {
-        selectedContact = Number(event.key) - 1;
-        message = "SELECTED " + contacts[selectedContact].name;
+        selected = Number(event.key) - 1;
+        message = "SELECTED " + contacts[selected].name;
         statusText.textContent = message;
     }
 
     if (event.code === "Space") {
         event.preventDefault();
-        flipContact(selectedContact);
+        flipContact(selected);
     }
 
     if (event.key.toLowerCase() === "r") {
@@ -631,39 +650,29 @@ document.addEventListener("keydown", event => {
 });
 
 canvas.addEventListener("click", event => {
-    if (gameState !== "playing") return;
+    if (state !== "playing") return;
 
     const rect = canvas.getBoundingClientRect();
+    const x = (event.clientX - rect.left) * W / rect.width;
+    const y = (event.clientY - rect.top) * H / rect.height;
 
-    const scaleX = W / rect.width;
-    const scaleY = H / rect.height;
-
-    const mouseX = (event.clientX - rect.left) * scaleX;
-    const mouseY = (event.clientY - rect.top) * scaleY;
-
-    contacts.forEach((contact, index) => {
-        const distance = Math.hypot(
-            mouseX - contact.x,
-            mouseY - contact.y
-        );
-
-        if (distance < 48) {
-            flipContact(index);
+    contacts.forEach((c, i) => {
+        if (Math.hypot(x - c.x, y - c.y) < 50) {
+            flipContact(i);
         }
     });
 });
 
-// Initial screen.
+// Initial setup
 createContacts();
-createCannons();
+createEffects();
 draw();
 
 showOverlay(
     "⚓ GALLEON COMMUTATOR",
-    "Flip the brush contacts to match the target pattern. Keep direct current flowing while the rotor spins. Complete both levels!",
-    "START GAME"
+    "Restore the ancient ship's power! Match the contact pattern, manage the rising water and complete all three challenging levels.",
+    "START ADVENTURE"
 );
 
-gameState = "menu";
-lastTime = performance.now();
-requestAnimationFrame(gameLoop);
+state = "menu";
+requestAnimationFrame(loop);
